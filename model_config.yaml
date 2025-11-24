@@ -1,0 +1,72 @@
+# Konfiguration für Statistisches Energie-Modell
+# Stationen können beliebig hinzugefügt/entfernt werden
+
+# Zeitraum
+timeframe:
+  start: "2023-01-01"
+  end: "2024-12-31"
+  resolution: "hourly"  # hourly oder 10min
+
+# DWD Wetterstationen
+# Liste von Station-IDs oder Namen
+# Mehrere Stationen werden alle parallel geladen
+weather_stations:
+  # Süd (Solar-dominant)
+  - name: "München"
+    id: "03379"  # München-Stadt
+    priority: 1  # Für MVP: 1 = primär verwenden
+  
+  # Weitere Stationen (aktivieren wenn gewünscht):
+  # - name: "Hamburg"
+  #   id: "01975"  # Hamburg-Fuhlsbüttel
+  #   priority: 2
+  # 
+  # - name: "Berlin"
+  #   id: "00433"  # Berlin-Tempelhof
+  #   priority: 2
+  # 
+  # - name: "Stuttgart"
+  #   id: "04928"
+  #   priority: 2
+  # 
+  # - name: "Köln-Bonn"
+  #   id: "02667"
+  #   priority: 2
+
+# DWD Parameter die geladen werden sollen
+weather_parameters:
+  - "temperature_air_mean_200"  # Lufttemperatur 2m
+  - "radiation_global"          # Globalstrahlung (wichtig für PV!)
+  - "wind_speed"                # Windgeschwindigkeit
+
+# SMARD Datenquellen
+smard:
+  enabled: true
+  data_types:
+    - type: "pv"           # Photovoltaik-Erzeugung
+      filter: "4169"       # SMARD-Code für PV
+    # Weitere aktivierbar:
+    # - type: "wind"
+    #   filter: "4169"     # Code für Wind
+    # - type: "price"
+    #   filter: "4169"     # Day-Ahead Preise
+
+# Modell-Einstellungen
+model:
+  type: "linear"  # linear, ridge, lasso, xgboost
+  
+  # Zeitliche Gewichtung
+  temporal_weighting:
+    enabled: false  # Für MVP: erst mal false
+    decay_rate: 0.1
+  
+  # Feature Selection (später für Station-Analyse)
+  feature_selection:
+    enabled: false
+    method: "feature_importance"  # oder "lasso", "correlation"
+
+# Debug-Einstellungen
+debug:
+  verbose: true
+  save_intermediate_results: true
+  plot_data: true
