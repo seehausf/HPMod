@@ -32,11 +32,18 @@ class SMARDLoader:
         'total_load': 410,     # Tatsächliche Gesamtlast
     }
     
-    def __init__(self, config_path="config/model_config.yaml"):
+    def __init__(self, config_path=None):
         """Initialisierung mit Config-Datei"""
         print(f"\n{'='*60}")
         print(f"[INIT] SMARD Loader initialisiert")
         print(f"{'='*60}")
+        
+        # Wenn kein Pfad angegeben, verwende relativen Pfad zum Script
+        if config_path is None:
+            script_dir = Path(__file__).parent.parent.parent
+            config_path = script_dir / "config" / "model_config.yaml"
+        
+        print(f"[INFO] Config-Pfad: {config_path}")
         
         self.config = self._load_config(config_path)
         self.start_date = self.config['timeframe']['start']
@@ -113,7 +120,9 @@ class SMARDLoader:
         
         # Speichern
         if save_raw:
-            output_path = Path("data/raw/smard_data_raw.csv")
+            script_dir = Path(__file__).parent.parent.parent
+            output_path = script_dir / "data" / "raw" / "smard_data_raw.csv"
+            output_path.parent.mkdir(parents=True, exist_ok=True)
             combined_df.to_csv(output_path, index=False)
             print(f"[SAVE] 💾 Daten gespeichert: {output_path}")
         
@@ -123,91 +132,107 @@ class SMARDLoader:
     def _load_single_type(self, data_type, region):
         """
         Lädt einen einzelnen Datentyp von SMARD
-        
-        Returns:
-            pd.DataFrame mit timestamp und Wert-Spalte
+        NEUE KORREKTE 2-SCHRITT-METHODE
         """
         print(f"[INFO] Lade {data_type}...")
         
         if data_type not in self.FILTERS:
             print(f"[ERROR] Unbekannter Datentyp: {data_type}")
-            print(f"[INFO] Verfügbare Typen: {list(self.FILTERS.keys())}")
             return None
         
         filter_id = self.FILTERS[data_type]
         print(f"[DEBUG] Filter-ID: {filter_id}")
         
-        # Zeitstempel für API (in Millisekunden)
-        start_ts = int(datetime.strptime(self.start_date, "%Y-%m-%d").timestamp() * 1000)
-        end_ts = int(datetime.strptime(self.end_date, "%Y-%m-%d").timestamp() * 1000)
-        
-        print(f"[DEBUG] Timestamp-Range: {start_ts} bis {end_ts}")
-        
         try:
-            # API-URL konstruieren
-            # Format: /filter/region/filter_id/region_code/resolution_milliseconds
-            # Resolution: 3600000 = stündlich, 900000 = 15-min
-            resolution = 3600000  # Stündlich
+            # SCHRITT 1: Hole verfügbare Timestamps
+            index_url = f"{self.BASE_URL}/{filter_id}/{region}/index_hour.json"
+            print(f"[API] Hole Timestamps: {index_url}")
             
-            url = f"{self.BASE_URL}/{filter_id}/{region}/{filter_id}_{region}_hour_{start_ts}_{end_ts}.json"
-            
-            print(f"[API] URL: {url[:100]}...")
-            print(f"[API] Sende Request...")
-            
-            response = requests.get(url, timeout=30)
-            
-            print(f"[API] Status Code: {response.status_code}")
-            
+            response = requests.get(index_url, timeout=30)
             if response.status_code != 200:
-                print(f"[ERROR] API-Fehler: {response.status_code}")
-                print(f"[DEBUG] Response: {response.text[:500]}")
+                print(f"[ERROR] Index-Abfrage fehlgeschlagen: {response.status_code}")
                 return None
             
-            data = response.json()
+            timestamps = response.json()['timestamps']
+            print(f"[DEBUG] Gefundene Timestamps: {len(timestamps)}")
             
-            if 'series' not in data:
-                print(f"[ERROR] Unerwartetes Datenformat")
-                print(f"[DEBUG] Keys: {data.keys()}")
+            if not timestamps:
+                print(f"[WARNING] Keine Timestamps verfügbar")
                 return None
             
-            # Extrahiere Zeitreihe
-            series = data['series']
-            print(f"[DEBUG] Anzahl Datenpunkte in Response: {len(series)}")
+            # Filtere Timestamps nach unserem Zeitraum
+            start_ts = int(datetime.strptime(self.start_date, "%Y-%m-%d").timestamp() * 1000)
+            end_ts = int(datetime.strptime(self.end_date, "%Y-%m-%d").timestamp() * 1000)
             
-            if not series:
-                print(f"[WARNING] Keine Daten in Response")
+            relevant_timestamps = [ts for ts in timestamps if start_ts <= ts <= end_ts]
+            print(f"[DEBUG] Relevante Timestamps im Zeitraum: {len(relevant_timestamps)}")
+            
+            if not relevant_timestamps:
+                print(f"[WARNING] Keine Timestamps im gewünschten Zeitraum")
                 return None
+            
+            # SCHRITT 2: Lade Daten von ALLEN relevanten Timestamps
+            all_data = []
+            
+            print(f"[INFO] Lade Daten von {len(relevant_timestamps)} Timestamp(s)...")
+            
+            for i, timestamp in enumerate(relevant_timestamps, 1):
+                data_url = f"{self.BASE_URL}/{filter_id}/{region}/{filter_id}_{region}_hour_{timestamp}.json"
+                
+                if i % 10 == 0 or i == 1 or i == len(relevant_timestamps):
+                    print(f"  [{i}/{len(relevant_timestamps)}] Lade Timestamp {timestamp}...")
+                
+                try:
+                    response = requests.get(data_url, timeout=30)
+                    
+                    if response.status_code != 200:
+                        print(f"  ⚠️ Timestamp {timestamp} fehlgeschlagen: {response.status_code}")
+                        continue
+                    
+                    data = response.json()
+                    
+                    if 'series' not in data or not data['series']:
+                        continue
+                    
+                    all_data.extend(data['series'])
+                    
+                except Exception as e:
+                    print(f"  ⚠️ Fehler bei Timestamp {timestamp}: {str(e)}")
+                    continue
+            
+            if not all_data:
+                print(f"[WARNING] Keine Daten geladen")
+                return None
+            
+            print(f"[DEBUG] Gesamt Datenpunkte: {len(all_data)}")
             
             # Konvertiere zu DataFrame
-            df = pd.DataFrame(series, columns=['timestamp_ms', 'value'])
-            
-            # Timestamp von Millisekunden zu datetime
+            df = pd.DataFrame(all_data, columns=['timestamp_ms', 'value'])
             df['timestamp'] = pd.to_datetime(df['timestamp_ms'], unit='ms')
             
-            # Spaltenname spezifisch machen
+            # Entferne Duplikate
+            df = df.drop_duplicates(subset=['timestamp'])
+            
+            # Filtere auf unseren Zeitraum
+            df = df[(df['timestamp'] >= self.start_date) & (df['timestamp'] <= self.end_date)]
+            
+            # Spaltenname
             column_name = self._get_column_name(data_type)
             df = df[['timestamp', 'value']].rename(columns={'value': column_name})
             
-            print(f"[DEBUG] DataFrame Shape: {df.shape}")
-            print(f"[DEBUG] Spaltenname: {column_name}")
+            print(f"[DEBUG] Nach Filterung: {len(df)} Zeilen")
             print(f"[DEBUG] Zeitraum: {df['timestamp'].min()} bis {df['timestamp'].max()}")
             
-            # Zeige erste Zeilen
             print(f"\n[PREVIEW] Erste 3 Zeilen:")
             print(df.head(3))
             
-            # Statistiken
             print(f"\n[STATS] {column_name}:")
             print(f"  Min: {df[column_name].min():.2f}")
             print(f"  Max: {df[column_name].max():.2f}")
             print(f"  Mean: {df[column_name].mean():.2f}")
-            print(f"  Null-Werte: {df[column_name].isnull().sum()}")
             
             return df
             
-        except requests.exceptions.Timeout:
-            print(f"[ERROR] Timeout beim API-Aufruf")
-            return None
         except Exception as e:
             print(f"[ERROR] Exception: {str(e)}")
             import traceback

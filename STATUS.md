@@ -6,9 +6,9 @@
 
 ## 🎯 AKTUELLER STAND
 
-**Phase:** MVP-1 und MVP-2 ABGESCHLOSSEN ✅
-**Nächster Schritt:** MVP-3 - Daten synchronisieren
-**Status:** Bereit für ersten Test-Run
+**Phase:** MVP-2 und MVP-2b ABGESCHLOSSEN ✅ (nach intensivem API-Debugging!)
+**Nächster Schritt:** MVP-4 - Daten synchronisieren
+**Status:** Beide Loader funktionieren, Daten erfolgreich geladen!
 
 ---
 
@@ -42,9 +42,20 @@
    - Mit korrelierenden Außentemperaturen
    - Integration in Phase 2/3 geplant
 
+6. ✅ **wetterdienst API erfolgreich integriert** (nach intensivem Debugging!):
+   - Slash-Syntax entdeckt: "hourly/air_temperature"
+   - Polars → Pandas Konvertierung implementiert
+   - 7 funktionierende Parameter identifiziert
+
+7. ✅ **SMARD API 2-Schritt-Prozess implementiert**:
+   - Erst Timestamps abfragen (index_hour.json)
+   - Dann Daten von allen Timestamps laden
+   - Automatisches Batch-Loading über 105 Timestamps
+
 ### Meta-Anforderungen:
 - ✅ **Chat-Kontinuität**: Diese STATUS.md für schnelle Orientierung
 - ✅ **Debugging-freundlich**: Code mit ausführlichen Prüfroutinen schreiben
+- ✅ **Token-Tracking**: Aktuell ~111k/190k = 58% genutzt
 
 ---
 
@@ -82,19 +93,24 @@
 
 ## 🔄 NÄCHSTE SCHRITTE
 
-### Test-Run der Loader (empfohlen vor weiter):
-```bash
-cd /home/claude
-python scripts/data_loaders/load_dwd.py
-python scripts/data_loaders/load_smard.py
-```
+### Sofort (MVP-4):
+1. Daten synchronisieren
+   - DWD + SMARD CSVs laden
+   - Zeitstempel vereinheitlichen (Timezone-Handling)
+   - Merge zu einem DataFrame
+   - Speichern als `data/processed/combined_data.csv`
 
-### Danach MVP-3 bis MVP-7:
-3. Daten synchronisieren (Zeitstempel, Auflösung)
-4. Explorative Analyse (Korrelation, Plots)
-5. Erstes Linear Regression Modell
-6. Feature-Importance-Analyse (welche Station erklärt Strompreis am besten)
-7. Ergebnis dokumentieren
+### Danach (MVP-5 bis MVP-7):
+2. Explorative Analyse
+   - Korrelationsmatrix erstellen
+   - Scatter-Plot: Sonneneinstrahlung vs. PV-Erzeugung
+   - Zeitreihen-Plots nebeneinander
+3. Erstes Linear Regression Modell
+   - Sonneneinstrahlung → PV-Erzeugung
+   - R² und RMSE berechnen
+4. Feature-Importance-Analyse
+   - Welche Wetterparameter erklären PV am besten?
+5. Ergebnis dokumentieren
 
 ---
 
@@ -106,16 +122,55 @@ python scripts/data_loaders/load_smard.py
 - Einfach weitere Stationen hinzufügen/entfernen
 - München ist aktuell als primäre Station konfiguriert
 
-**DWD Loader:**
-- Lädt automatisch ALLE in Config definierten Stationen
-- Spalten: `temp_muenchen`, `solar_muenchen`, `wind_hamburg`, etc.
-- Wide-Format ermöglicht später Feature-Importance-Analyse
-- Ausführliches Debugging: Jeder Schritt wird geloggt
+### DWD Loader - ERFOLGREICH! ✅
+**Funktionierende Syntax:** `parameters="hourly/air_temperature"` (Slash-Format!)
 
-**SMARD Loader:**
-- Flexible Datentypen: PV, Wind, Strompreis
-- Einfach erweiterbar (Liste in Config)
-- API-Fehler werden detailliert geloggt
+**Geladene Daten:**
+- ✅ 35.029 Zeilen (2 Jahre: 2023-2024)
+- ✅ Station: München (ID: 03379)
+- ✅ 5 Parameter aktiv:
+  - `hourly/air_temperature` → temp_münchen
+  - `hourly/wind` → wind_münchen
+  - `hourly/sun` → solar_münchen (WICHTIG für PV-Korrelation!)
+  - `hourly/pressure` → pressure_münchen
+  - `hourly/precipitation` → precip_münchen
+- ✅ Datei: `data/raw/dwd_weather_raw.csv`
+
+**Verfügbare Parameter (entdeckt):**
+- hourly/air_temperature ✅
+- hourly/temperature_air ✅
+- hourly/precipitation ✅
+- hourly/wind ✅
+- hourly/pressure ✅
+- hourly/sun ✅
+- hourly/visibility ✅
+
+**Wichtige Learnings:**
+- wetterdienst gibt Polars DataFrames zurück → automatische Konvertierung zu pandas
+- API erfordert Slash-Syntax: "resolution/parameter"
+- Wide-Format ermöglicht später Feature-Importance-Analyse
+
+### SMARD Loader - ERFOLGREICH! ✅
+**Funktionierende Methode:** 2-Schritt-Prozess
+
+**Geladene Daten:**
+- ✅ 17.498 Zeilen (2 Jahre: 2023-2024)
+- ✅ PV-Erzeugung Deutschland-weit
+- ✅ Ø 4.189 MW (Min: 3.291 MW, Max: 5.017 MW)
+- ✅ Datei: `data/raw/smard_data_raw.csv`
+
+**API-Struktur:**
+1. Timestamps abfragen: `index_hour.json`
+2. Daten laden von allen Timestamps: `{filter}_{region}_hour_{timestamp}.json`
+3. 105 Timestamps durchlaufen für kompletten Zeitraum
+
+**Verfügbare Datentypen:**
+- pv (4066) ✅ geladen
+- wind_offshore (1225)
+- wind_onshore (1224)
+- wind_total (4067)
+- price_day_ahead (4169)
+- total_load (410)
 
 ### Debugging-Features eingebaut:
 ✅ Print-Statements bei jedem wichtigen Schritt
@@ -124,20 +179,18 @@ python scripts/data_loaders/load_smard.py
 ✅ Deskriptive Statistiken automatisch
 ✅ Preview der ersten Zeilen
 ✅ Try-Catch mit Traceback
+✅ Fortschritts-Anzeigen bei langen Downloads
 
-### Für später: Feature-Importance-Analyse
-Mit dem Wide-Format (`temp_muenchen`, `temp_hamburg`, etc.) können wir:
-1. Ridge/Lasso nutzen → Koeffizienten zeigen Wichtigkeit
-2. Tree-basierte Modelle → Feature Importance direkt
-3. Korrelationsmatrix → Visuell vergleichen
+### Datenqualität:
+**DWD:**
+- Vollständiger Zeitraum: 2023-01-01 bis 2024-12-31
+- Keine Null-Werte
+- Plausible Werte (Temp: -10.4°C bis 35.5°C)
 
-Beispiel-Workflow:
-```python
-# Nach Modell-Training:
-feature_importance = model.feature_importances_  # bei Random Forest
-# Sortiere nach Wichtigkeit
-# → Zeigt welche Station(en) am besten korrelieren
-```
+**SMARD:**
+- Vollständiger Zeitraum: 2023-01-01 bis 2024-12-31
+- Keine Null-Werte
+- Plausible Werte (PV: 3.291-5.017 MW)
 
 ---
 

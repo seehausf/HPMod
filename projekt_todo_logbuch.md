@@ -28,14 +28,18 @@ Entwicklung eines statistischen Modells zur Schätzung des Zusammenhangs zwische
 - [x] DWD-Loader mit ausführlichem Debugging
 - [x] München als Primär-Station konfiguriert
 - [x] Weitere Stationen kommentiert (einfach aktivierbar)
-- [ ] **TEST:** Loader ausführen und Daten prüfen
+- [x] **TEST:** Loader ausgeführt und Daten geprüft ✅
+- [x] **API-Integration erfolgreich** (Slash-Syntax: "hourly/air_temperature")
+- [x] **35.029 Zeilen geladen** (2 Jahre, 5 Parameter)
 
 #### MVP-2b: Datenimport SMARD  
 - [x] SMARD-Loader implementiert
 - [x] PV-Erzeugung als primärer Datentyp
 - [x] Flexible Erweiterung für Wind, Preise, etc.
 - [x] Ausführliches Debugging eingebaut
-- [ ] **TEST:** Loader ausführen und Daten prüfen
+- [x] **TEST:** Loader ausgeführt und Daten geprüft ✅
+- [x] **2-Schritt-API erfolgreich** (Timestamps + Batch-Loading)
+- [x] **17.498 Zeilen geladen** (2 Jahre PV-Erzeugung)
 
 #### MVP-4: Daten synchronisieren
 - [ ] Zeitstempel vereinheitlichen (UTC/MEZ)
@@ -148,7 +152,7 @@ Entwicklung eines statistischen Modells zur Schätzung des Zusammenhangs zwische
 
 **Dokumentation:**
 - ✅ STATUS.md erstellt für Chat-Kontinuität
-- ✅ Bei ~80% Token-Nutzung Hinweis geben (aktuell ~44k/190k = 23%)
+- ✅ Bei ~80% Token-Nutzung Hinweis geben (aktuell ~113k/190k = 60%)
 - ✅ Projektlogbuch wird kontinuierlich fortgeschrieben
 
 ### 2024-11-24: MVP-1 und MVP-2 abgeschlossen ✅
@@ -178,6 +182,69 @@ Die Loader sind so gebaut, dass später Feature-Importance-Analysen direkt mögl
 **Nächste Schritte:**
 - [ ] TEST-RUN der Loader durchführen
 - [ ] MVP-3 starten: Daten synchronisieren
+
+### 2024-11-24: Intensive API-Integration-Phase ✅
+**Herausforderung: wetterdienst API**
+Nach vielen Iterationen und Tests die funktionierende Syntax gefunden:
+- ❌ Tuple-Format funktioniert nicht: `("hourly", "climate_summary")`
+- ❌ String-Format funktioniert nicht: `"kl"`
+- ✅ **LÖSUNG:** Slash-Syntax: `"hourly/air_temperature"`
+
+**Durchgeführte Tests:**
+1. discover() für verfügbare Parameter
+2. Verschiedene Parameter-Kombinationen getestet
+3. 7 funktionierende Parameter identifiziert
+4. Polars → Pandas Konvertierung implementiert
+
+**Erfolg:**
+- ✅ 35.029 Zeilen Wetterdaten geladen (München, 2023-2024)
+- ✅ 5 aktive Parameter: temp, wind, solar, pressure, precip
+- ✅ Datei gespeichert: `data/raw/dwd_weather_raw.csv`
+
+### 2024-11-24: SMARD API Integration erfolgreich ✅
+**Herausforderung: SMARD 2-Schritt-API**
+Ursprünglicher Ansatz (direkter Download) funktionierte nicht (404).
+Nach Recherche korrekten API-Workflow implementiert:
+
+**SMARD API-Struktur:**
+1. Timestamps abfragen: `index_hour.json`
+2. Daten laden von ALLEN Timestamps (nicht nur einem!)
+3. Batch-Processing über 105 Timestamps
+
+**Implementierung:**
+- Fortschritts-Anzeige: `[10/105]`, `[20/105]`, etc.
+- Automatisches Durchlaufen aller relevanten Timestamps
+- Duplikate entfernen
+- Zeitraum-Filterung
+
+**Erfolg:**
+- ✅ 17.498 Zeilen PV-Erzeugungsdaten geladen (Deutschland, 2023-2024)
+- ✅ Ø 4.189 MW (Min: 3.291 MW, Max: 5.017 MW)
+- ✅ Datei gespeichert: `data/raw/smard_data_raw.csv`
+
+### 2024-11-24: MVP-2 und MVP-2b KOMPLETT abgeschlossen! 🎉
+**Beide Loader funktionieren einwandfrei:**
+
+**DWD Daten:**
+- 35.029 Zeilen, 2 Jahre
+- München: Temperatur, Wind, Sonneneinstrahlung, Druck, Niederschlag
+- Keine Null-Werte, plausible Werte
+
+**SMARD Daten:**
+- 17.498 Zeilen, 2 Jahre  
+- PV-Erzeugung Deutschland-weit
+- Keine Null-Werte, plausible Werte
+
+**Wichtige Learnings:**
+1. wetterdienst API: Slash-Syntax erforderlich
+2. wetterdienst gibt Polars zurück → Konvertierung nötig
+3. SMARD: 2-Schritt-Prozess mit Batch-Loading
+4. Ausführliches Debugging war entscheidend für Erfolg
+
+**Nächste Schritte:**
+- [ ] MVP-4: Daten synchronisieren (Timestamps, Merge)
+- [ ] MVP-5: Explorative Analyse
+- [ ] MVP-6: Erstes Modell (Sonneneinstrahlung → PV)
 
 ---
 
